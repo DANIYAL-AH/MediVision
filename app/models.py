@@ -314,3 +314,18 @@ class DeletionRequest(Base):
         CheckConstraint("status IN ('pending', 'cancelled', 'completed')", name="chk_deletion_status"),
         Index("idx_deletion_requests_user_status", "user_id", "status"),
     )
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    refresh_token_hash = Column(Text, nullable=False)
+    revoked = Column(Boolean, nullable=False, default=False, server_default=false())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_user_sessions_user_revoked", "user_id", "revoked"),
+    )
