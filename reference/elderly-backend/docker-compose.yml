@@ -1,0 +1,40 @@
+# Production-style stack: Caddy (HTTPS) -> api, plus worker and PostgreSQL. Secrets come from .env.prod
+services:
+  db:
+    image: postgres:16
+    restart: always
+    env_file: .env.prod
+    environment:
+      POSTGRES_USER: elderly
+      POSTGRES_DB: elderly
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  api:
+    build: .
+    restart: always
+    env_file: .env.prod
+    depends_on: [db]
+    volumes:
+      - storage:/data/private_storage
+      - ./firebase-service-account.json:/run/secrets/firebase.json:ro
+  worker:
+    build: .
+    restart: always
+    command: ["python", "-m", "app.worker"]
+    env_file: .env.prod
+    depends_on: [db]
+    volumes:
+      - storage:/data/private_storage
+      - ./firebase-service-account.json:/run/secrets/firebase.json:ro
+  caddy:
+    image: caddy:2
+    restart: always
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [api]
+volumes:
+  pgdata:
+  storage:
+  caddy_data:
