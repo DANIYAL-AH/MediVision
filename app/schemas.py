@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
 from app.core.config import settings
 from app.core.enums import (
@@ -16,7 +16,7 @@ from app.core.enums import (
     WalletSection,
 )
 
-Name = Annotated[str, Field(min_length=1, max_length=120)]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 REPEAT_RE = re.compile(r"^(daily|days:[1-7](,[1-7])*)$")
 

@@ -142,6 +142,7 @@ def request_reset(body: ResetRequestIn, db: Session = Depends(get_db)):
             account_id=user.account_id, code=hash_code(code), used=False,
             expires_at=utcnow() + timedelta(minutes=settings.reset_code_minutes)))
         db.commit()
+        _reset_failures.pop(user.account_id, None)
         send_reset_code(user.email, code)
     # Same answer whether or not the email exists, so nobody can probe which emails are registered.
     return {"message": "If this email is registered, a code has been sent."}
