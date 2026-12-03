@@ -1,40 +1,71 @@
-from collections.abc import Generator
+import os
+import shutil
+from urllib.parse import urlparse
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.exc import OperationalError
+_test_db_url = os.environ.get("TEST_DATABASE_URL", "").strip()
+if _test_db_url:
+    if _test_db_url.startswith("postgresql"):
+        _db_name = urlparse(_test_db_url).path.lstrip("/")
+        if not _db_name.endswith("_test"):
+            raise RuntimeError(
+                f"Refusing to run tests on non-test PostgreSQL database {_db_name!r} "
+                "(database name must end with '_test')."
+            )
+else:
+    _test_db_url = "sqlite:///./test_elderly.db"
 
-from app.database import get_db
-from app.main import app
+# These MUST be set before the app is imported. Tests use SQLite or a *_test DB, never your real database.
+os.environ.update(
+    ENV="test",
+    DATABASE_URL=_test_db_url,
+    SECRET_KEY="test-secret-key-for-tests-only-0123456789",
+    RATE_LIMIT_ENABLED="false",
+    STORAGE_DIR="./test_storage",
+    OCR_ENGINE="stub",
+    FACE_ENGINE="stub",
+)
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.core.database import Base, SessionLocal, engine  # noqa: E402
+from app.main import app  # noqa: E402
 
 
-class _HealthyDB:
-    def execute(self, statement):
-        return 1
-
-
-class _BrokenDB:
-    def execute(self, statement):
-        raise OperationalError("SELECT 1", {}, Exception("db down"))
+@pytest.fixture(autouse=True)
+def fresh_database():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    yield
+    shutil.rmtree("./test_storage", ignore_errors=True)
 
 
 @pytest.fixture
-def client() -> Generator[TestClient, None, None]:
-    def _override_db():
-        yield _HealthyDB()
-
-    app.dependency_overrides[get_db] = _override_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+def client():
+    return TestClient(app)
 
 
 @pytest.fixture
-def broken_db_client() -> Generator[TestClient, None, None]:
-    def _override_db():
-        yield _BrokenDB()
+def db():
+    with SessionLocal() as session:
+        yield session
 
-    app.dependency_overrides[get_db] = _override_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+
+class Api:
+    """Small helper so tests read like the user stories."""
+
+    def __init__(self, client):
+        self.c = client
+
+    def signup(self, role, name, email, password="Password123"):
+        r = self.c.post("/accounts", json={"role": role, "name": name, "email": email, "password": password})
+        assert r.status_code == 201, r.text
+        r = self.c.post("/sessions", json={"email": email, "password": password})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        return {"id": body["user"]["account_id"], "h": {"Authorization": f"Bearer {body['access_token']}"}}
+
+
+@pytest.fixture
+def api(client):
+    return Api(client)

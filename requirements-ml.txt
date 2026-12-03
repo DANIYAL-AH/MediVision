@@ -1,0 +1,8 @@
+# Only needed when OCR_ENGINE=trocr or FACE_ENGINE=onnx (models are PROPOSED, not confirmed: see Part 15).
+numpy
+torch
+transformers
+paddlepaddle
+paddleocr
+onnxruntime
+opencv-python-headless

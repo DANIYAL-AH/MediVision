@@ -14,11 +14,17 @@ env/
 secrets/
 *firebase*.json
 
-# Local DB / SQLite / logs
+# Local DB / SQLite / logs / storage
 *.db
 *.sqlite
 *.sqlite3
 *.log
+private_storage/
+test_storage/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
 
 # IDE / OS
 .vscode/settings.json
