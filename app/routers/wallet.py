@@ -48,6 +48,7 @@ def _list(db: Session, actor: User, patient_id: UUID, section: WalletSection):
 def _put(db: Session, actor: User, patient_id: UUID, section: WalletSection, body: WalletPutIn):
     if section in (WalletSection.MyMedicines, WalletSection.PrescriptionImages):
         raise api_error(400, "wrong_route", "Use /medicines for medicines and the upload route for images.")
+    require_access(db, actor, patient_id, section, Action.add)  # deny unauthorised callers before lookup/validation
     key = REQUIRED[section]
     if not isinstance(body.details.get(key), str) or not body.details[key].strip():
         raise api_error(422, "missing_field", f"'{key}' is required for {section.value}.")

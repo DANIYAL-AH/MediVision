@@ -43,6 +43,8 @@ def add_medicine_manually(body: MedicineIn, actor: User = Depends(get_current_us
     if patient_id is None:
         raise api_error(422, "patient_required", "Say which patient this medicine is for.")
     require_access(db, actor, patient_id, WalletSection.MyMedicines, Action.add)
+    if not body.name.strip():
+        raise api_error(422, "name_required", "Enter the medicine name.")
     med = MedicineRecord(patient_id=patient_id, name=body.name.strip(), strength=body.strength,
                          instructions=body.instructions, source=Source.Manual, status=RecordStatus.Confirmed)
     db.add(med)
@@ -186,7 +188,7 @@ def record_dose_status(dose_id: UUID, body: DoseStatusIn, actor: User = Depends(
 
     if body.response in (DoseStatus.Taken, DoseStatus.Skipped):
         if dose.response in (DoseStatus.Taken, DoseStatus.Skipped):
-            return dose  # already answered: syncing twice does nothing
+            return _dose_out(dose, med)  # already answered: syncing twice does nothing
         earliest = dose.scheduled_time - timedelta(minutes=settings.early_dose_grace_minutes)
         if body.responded_at < earliest:  # FIX-07: tomorrow's dose cannot be marked Taken today
             raise api_error(409, "too_early", "This dose is not due yet.")
@@ -199,7 +201,7 @@ def record_dose_status(dose_id: UUID, body: DoseStatusIn, actor: User = Depends(
         changed = True
     elif body.response == DoseStatus.NotConfirmed:
         if dose.response is not None:
-            return dose  # never overwrite a real answer
+            return _dose_out(dose, med)  # never overwrite a real answer
         if now < window_end:
             raise api_error(422, "window_open", "The 60-minute answer time has not ended yet.")
         dose.response = DoseStatus.NotConfirmed  # never stored as Taken (SEC-09)
@@ -208,4 +210,4 @@ def record_dose_status(dose_id: UUID, body: DoseStatusIn, actor: User = Depends(
     targets = notify_dose_update(db, dose) if changed else []
     db.commit()
     push.send_to_accounts(db, targets, "Elderly", "You have a new dose update.", {"type": "dose_update"})
-    return dose
+    return _dose_out(dose, med)
