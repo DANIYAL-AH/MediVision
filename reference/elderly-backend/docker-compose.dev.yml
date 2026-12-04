@@ -1,0 +1,14 @@
+# Development database only. Run the API on your computer; this just provides PostgreSQL.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: elderly
+      POSTGRES_PASSWORD: elderly_dev_password
+      POSTGRES_DB: elderly
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

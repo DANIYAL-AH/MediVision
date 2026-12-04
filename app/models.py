@@ -1,316 +1,224 @@
+"""PostgreSQL schema: Table 4.20 of the Design Document, plus clearly marked PROPOSED additions."""
 import uuid
+from datetime import date, datetime
 
 from sqlalchemy import (
+    JSON,
     Boolean,
-    CheckConstraint,
-    Column,
-    DateTime,
+    Date,
     ForeignKey,
     Index,
-    Numeric,
+    Integer,
+    LargeBinary,
     String,
     Text,
-    Time,
     UniqueConstraint,
-    false,
-    func,
-    text,
-    true,
+    Uuid,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
 
-from app.database import Base
+from app.core.database import Base
+from app.core.types import UTCDateTime, utcnow
+
+
+def uuid_pk():
+    return mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+
+
+def user_fk(*, nullable=False, ondelete="CASCADE", index=False):
+    return mapped_column(
+        Uuid, ForeignKey("users.account_id", ondelete=ondelete), nullable=nullable, index=index
+    )
 
 
 class User(Base):
     __tablename__ = "users"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    role = Column(String(20), nullable=False)
-    full_name = Column(String(150), nullable=False)
-    email = Column(String(255), unique=True, nullable=True)
-    password_hash = Column(Text, nullable=True)
-    auth_provider = Column(String(30), nullable=False, default="local", server_default=text("'local'"))
-    arrangement = Column(
-        String(30),
-        nullable=False,
-        default="patient-managed",
-        server_default=text("'patient-managed'"),
-    )
-    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    text_size = Column(String(20), nullable=False, default="medium", server_default=text("'medium'"))
-    high_contrast = Column(Boolean, nullable=False, default=False, server_default=false())
-    timezone = Column(String(64), nullable=False, default="UTC", server_default=text("'UTC'"))
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
-
-    __table_args__ = (
-        CheckConstraint("role IN ('patient', 'caregiver')", name="chk_users_role"),
-        CheckConstraint("arrangement IN ('patient-managed', 'caregiver-created')", name="chk_users_arrangement"),
-        CheckConstraint(
-            "text_size IN ('small', 'medium', 'large', 'extra_large')",
-            name="chk_users_text_size",
-        ),
-        CheckConstraint(
-            "arrangement <> 'caregiver-created' OR password_hash IS NULL",
-            name="chk_caregiver_created_no_password",
-        ),
-    )
-
-
-class PairingCode(Base):
-    __tablename__ = "pairing_codes"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    code_hash = Column(Text, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    used_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-
-
-class PasswordResetCode(Base):
-    __tablename__ = "password_reset_codes"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    code_hash = Column(Text, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    used_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    account_id: Mapped[uuid.UUID] = uuid_pk()
+    name: Mapped[str] = mapped_column(String(120))
+    # email and password_hash are NULL for a caregiver-created patient profile (D-07)
+    email: Mapped[str | None] = mapped_column(String(254), unique=True, index=True, nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    role: Mapped[str] = mapped_column(String(20))  # Role
+    text_size: Mapped[int] = mapped_column(Integer, default=100)  # percent (D-08)
+    high_contrast: Mapped[bool] = mapped_column(Boolean, default=False)
+    # PROPOSED additions (D-09): date_of_birth is in the class diagram, timezone is needed for reminders
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Karachi")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
 class CaregiverLink(Base):
     __tablename__ = "caregiver_links"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    caregiver_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    invited_email = Column(String(255), nullable=True)
-    arrangement = Column(String(30), nullable=False)
-    status = Column(String(20), nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
-
-    __table_args__ = (
-        CheckConstraint("arrangement IN ('patient-managed', 'caregiver-created')", name="chk_links_arrangement"),
-        CheckConstraint(
-            "status IN ('pending', 'active', 'declined', 'cancelled', 'expired', 'revoked', 'removed')",
-            name="chk_links_status",
-        ),
-        Index("idx_caregiver_links_patient", "patient_id", "status"),
-        Index("idx_caregiver_links_caregiver", "caregiver_id", "status"),
-    )
+    link_id: Mapped[uuid.UUID] = uuid_pk()
+    patient_id: Mapped[uuid.UUID] = user_fk(index=True)
+    caregiver_id: Mapped[uuid.UUID] = user_fk(index=True)
+    arrangement: Mapped[str] = mapped_column(String(20))  # Arrangement
+    status: Mapped[str] = mapped_column(String(20))  # LinkStatus
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
 class SectionPermission(Base):
     __tablename__ = "section_permissions"
+    __table_args__ = (UniqueConstraint("link_id", "section"),)
+    permission_id: Mapped[uuid.UUID] = uuid_pk()
+    link_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("caregiver_links.link_id", ondelete="CASCADE"))
+    section: Mapped[str] = mapped_column(String(30))  # WalletSection
+    can_view: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_edit: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    link_id = Column(UUID(as_uuid=True), ForeignKey("caregiver_links.id", ondelete="CASCADE"), nullable=False)
-    section = Column(String(30), nullable=False)
-    can_view = Column(Boolean, nullable=False, default=False, server_default=false())
-    can_edit = Column(Boolean, nullable=False, default=False, server_default=false())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
-    __table_args__ = (
-        UniqueConstraint("link_id", "section", name="uq_section_permissions_link_section"),
-        CheckConstraint(
-            "section IN ('medicines', 'allergies', 'appointments', 'health_history', 'emergency_profile')",
-            name="chk_section_permissions_section",
-        ),
-        CheckConstraint("can_edit = FALSE OR can_view = TRUE", name="chk_edit_requires_view"),
-    )
+class FeatureSetting(Base):
+    __tablename__ = "feature_settings"
+    __table_args__ = (UniqueConstraint("link_id", "feature"),)
+    feature_id: Mapped[uuid.UUID] = uuid_pk()
+    link_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("caregiver_links.link_id", ondelete="CASCADE"))
+    feature: Mapped[str] = mapped_column(String(40))  # Feature (PROPOSED values, D-06)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class NotificationSetting(Base):
     __tablename__ = "notification_settings"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    link_id = Column(UUID(as_uuid=True), ForeignKey("caregiver_links.id", ondelete="CASCADE"), nullable=False)
-    notify_missed_dose = Column(Boolean, nullable=False, default=True, server_default=true())
-    notify_low_stock = Column(Boolean, nullable=False, default=True, server_default=true())
-    notify_appointments = Column(Boolean, nullable=False, default=True, server_default=true())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
-
-    __table_args__ = (UniqueConstraint("link_id", name="uq_notification_settings_link_id"),)
-
-
-class Medicine(Base):
-    __tablename__ = "medicines"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    name = Column(String(200), nullable=False)
-    dosage = Column(String(100), nullable=True)
-    instructions = Column(Text, nullable=True)
-    quantity_remaining = Column(Numeric(10, 2), nullable=True)
-    low_stock_threshold = Column(Numeric(10, 2), nullable=True)
-    source = Column(String(20), nullable=False, default="manual", server_default=text("'manual'"))
-    requires_ocr_review = Column(Boolean, nullable=False, default=False, server_default=false())
-    prescription_file_key = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
-
-    __table_args__ = (
-        CheckConstraint("source IN ('manual', 'ocr')", name="chk_medicines_source"),
-        Index("idx_medicines_patient", "patient_id"),
+    link_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("caregiver_links.link_id", ondelete="CASCADE"), primary_key=True
     )
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)  # default is PROPOSED (D-14)
 
 
-class Allergy(Base):
-    __tablename__ = "allergies"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    allergen = Column(String(200), nullable=False)
-    reaction = Column(Text, nullable=True)
-    source = Column(String(20), nullable=False, default="manual", server_default=text("'manual'"))
-    requires_ocr_review = Column(Boolean, nullable=False, default=False, server_default=false())
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
-
-    __table_args__ = (
-        CheckConstraint("source IN ('manual', 'ocr')", name="chk_allergies_source"),
-        Index("idx_allergies_patient", "patient_id"),
-    )
+class PairingCode(Base):
+    __tablename__ = "pairing_codes"
+    code_id: Mapped[uuid.UUID] = uuid_pk()
+    link_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("caregiver_links.link_id", ondelete="CASCADE"))
+    code: Mapped[str] = mapped_column(String(64), index=True)  # keyed hash, not the plain code
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class Appointment(Base):
-    __tablename__ = "appointments"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    title = Column(String(200), nullable=False)
-    provider_name = Column(String(200), nullable=True)
-    appointment_at = Column(DateTime(timezone=True), nullable=False)
-    notes = Column(Text, nullable=True)
-    source = Column(String(20), nullable=False, default="manual", server_default=text("'manual'"))
-    requires_ocr_review = Column(Boolean, nullable=False, default=False, server_default=false())
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
-
-    __table_args__ = (
-        CheckConstraint("source IN ('manual', 'ocr')", name="chk_appointments_source"),
-        Index("idx_appointments_patient_time", "patient_id", "appointment_at"),
-    )
+class PasswordResetCode(Base):
+    __tablename__ = "password_reset_codes"
+    code_id: Mapped[uuid.UUID] = uuid_pk()
+    account_id: Mapped[uuid.UUID] = user_fk(index=True)
+    code: Mapped[str] = mapped_column(String(64))  # keyed hash, not the plain code
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class HealthHistoryEntry(Base):
-    __tablename__ = "health_history_entries"
+class WalletRecord(Base):
+    """Allergies, Appointments, Health History, Emergency Profile and Prescription images."""
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    title = Column(String(200), nullable=False)
-    details = Column(Text, nullable=True)
-    source = Column(String(20), nullable=False, default="manual", server_default=text("'manual'"))
-    requires_ocr_review = Column(Boolean, nullable=False, default=False, server_default=false())
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
-
-    __table_args__ = (
-        CheckConstraint("source IN ('manual', 'ocr')", name="chk_health_history_source"),
-        Index("idx_health_history_patient", "patient_id"),
-    )
+    __tablename__ = "wallet_records"
+    __table_args__ = (Index("ix_wallet_patient_section", "patient_id", "section"),)
+    record_id: Mapped[uuid.UUID] = uuid_pk()
+    patient_id: Mapped[uuid.UUID] = user_fk()
+    section: Mapped[str] = mapped_column(String(30))
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    file_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
 
-class EmergencyProfile(Base):
-    __tablename__ = "emergency_profiles"
-
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    blood_type = Column(String(20), nullable=True)
-    emergency_contact_name = Column(String(150), nullable=True)
-    emergency_contact_phone = Column(String(50), nullable=True)
-    medical_notes = Column(Text, nullable=True)
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+class MedicineRecord(Base):
+    __tablename__ = "medicine_records"
+    medicine_id: Mapped[uuid.UUID] = uuid_pk()
+    patient_id: Mapped[uuid.UUID] = user_fk(index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    strength: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String(10))  # Source
+    status: Mapped[str] = mapped_column(String(12))  # RecordStatus
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
 
 class ReminderSchedule(Base):
     __tablename__ = "reminder_schedules"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    medicine_id = Column(UUID(as_uuid=True), ForeignKey("medicines.id", ondelete="CASCADE"), nullable=False)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    time_of_day = Column(Time, nullable=False)
-    days_of_week = Column(String(50), nullable=False)
-    paused = Column(Boolean, nullable=False, default=False, server_default=false())
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
-
-    __table_args__ = (Index("idx_reminder_schedules_patient", "patient_id", "paused"),)
+    schedule_id: Mapped[uuid.UUID] = uuid_pk()
+    medicine_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("medicine_records.medicine_id", ondelete="CASCADE"), unique=True
+    )
+    times: Mapped[list] = mapped_column(JSON)  # ["08:00", "20:00"] local time (D-11)
+    repeat: Mapped[str] = mapped_column(String(40))  # "daily" or "days:1,3,5" (D-11)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class ScheduledDose(Base):
     __tablename__ = "scheduled_doses"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    schedule_id = Column(UUID(as_uuid=True), ForeignKey("reminder_schedules.id", ondelete="CASCADE"), nullable=False)
-    medicine_id = Column(UUID(as_uuid=True), ForeignKey("medicines.id", ondelete="CASCADE"), nullable=False)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    scheduled_for = Column(DateTime(timezone=True), nullable=False)
-    status = Column(String(20), nullable=False, default="not_confirmed", server_default=text("'not_confirmed'"))
-    late = Column(Boolean, nullable=False, default=False, server_default=false())
-    responded_at = Column(DateTime(timezone=True), nullable=True)
-    responded_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-
     __table_args__ = (
-        CheckConstraint("status IN ('taken', 'skipped', 'not_confirmed')", name="chk_doses_status"),
-        Index("idx_scheduled_doses_patient_time", "patient_id", "scheduled_for", "status"),
+        UniqueConstraint("schedule_id", "scheduled_time"),
+        Index("ix_dose_response_time", "response", "scheduled_time"),
     )
+    dose_id: Mapped[uuid.UUID] = uuid_pk()
+    schedule_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("reminder_schedules.schedule_id", ondelete="CASCADE"))
+    scheduled_time: Mapped[datetime] = mapped_column(UTCDateTime)
+    response: Mapped[str | None] = mapped_column(String(12), nullable=True)  # DoseStatus, NULL = waiting
+    late: Mapped[bool] = mapped_column(Boolean, default=False)
+    responded_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # PROPOSED (D-13)
 
 
-class FamiliarPerson(Base):
-    __tablename__ = "familiar_persons"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    name = Column(String(150), nullable=False)
-    relationship = Column(String(100), nullable=True)
-    consented_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    enrolled_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    enrolled_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    stored_on_device = Column(Boolean, nullable=False, default=True, server_default=true())
-    device_synced_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
-
-    __table_args__ = (Index("idx_familiar_persons_patient", "patient_id"),)
+class FaceEnrolment(Base):
+    __tablename__ = "face_enrolments"
+    enrolment_id: Mapped[uuid.UUID] = uuid_pk()
+    patient_id: Mapped[uuid.UUID] = user_fk(index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    relationship_or_role: Mapped[str] = mapped_column(String(80))
+    consented_by: Mapped[str] = mapped_column(String(120))
+    enrolled_by: Mapped[uuid.UUID | None] = user_fk(nullable=True, ondelete="SET NULL")
+    consent_time: Mapped[datetime] = mapped_column(UTCDateTime)
+    signature_backup: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # encrypted
 
 
-class AuditLog(Base):
-    __tablename__ = "audit_logs"
+class CaregiverNotification(Base):
+    __tablename__ = "caregiver_notifications"
+    notification_id: Mapped[uuid.UUID] = uuid_pk()
+    caregiver_id: Mapped[uuid.UUID] = user_fk(index=True)
+    dose_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scheduled_doses.dose_id", ondelete="CASCADE"))
+    text: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    actor_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    action = Column(String(100), nullable=False)
-    target_type = Column(String(100), nullable=True)
-    target_id = Column(UUID(as_uuid=True), nullable=True)
-    details = Column(JSONB, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
-    __table_args__ = (Index("idx_audit_logs_patient_time", "patient_id", "created_at"),)
+class AuditEntry(Base):
+    """acting_user_id has NO foreign key on purpose: audit entries outlive the account (D-15)."""
+
+    __tablename__ = "audit_entries"
+    audit_id: Mapped[uuid.UUID] = uuid_pk()
+    acting_user_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    action: Mapped[str] = mapped_column(String(60))
+    affected_item: Mapped[str] = mapped_column(String(200))
+    time: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
 
 
 class DeletionRequest(Base):
+    """account_id has NO foreign key on purpose: the Completed record outlives the account (D-15)."""
+
     __tablename__ = "deletion_requests"
+    __table_args__ = (Index("ix_deletion_status_when", "status", "scheduled_for"),)
+    request_id: Mapped[uuid.UUID] = uuid_pk()
+    account_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    status: Mapped[str] = mapped_column(String(12))  # DeletionStatus
+    submitted_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    scheduled_for: Mapped[datetime] = mapped_column(UTCDateTime)
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    status = Column(String(20), nullable=False, default="pending", server_default=text("'pending'"))
-    requested_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    scheduled_purge_at = Column(DateTime(timezone=True), nullable=False)
-    cancelled_at = Column(DateTime(timezone=True), nullable=True)
-    completed_at = Column(DateTime(timezone=True), nullable=True)
 
-    __table_args__ = (
-        CheckConstraint("status IN ('pending', 'cancelled', 'completed')", name="chk_deletion_status"),
-        Index("idx_deletion_requests_user_status", "user_id", "status"),
-    )
+class DeviceToken(Base):
+    """PROPOSED table (D-16): FCM needs a device token per phone; Table 4.20 has no place for it."""
+
+    __tablename__ = "device_tokens"
+    token_id: Mapped[uuid.UUID] = uuid_pk()
+    account_id: Mapped[uuid.UUID] = user_fk(index=True)
+    token: Mapped[str] = mapped_column(String(300), unique=True)
+    platform: Mapped[str] = mapped_column(String(20), default="android")
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class UserSession(Base):
+    """PROPOSED table (D-03): revocable sessions with refresh tokens (FIX-02). Lets sign-out really end a
+    session and stops a passwordless paired phone being locked out every day."""
+
+    __tablename__ = "user_sessions"
+    session_id: Mapped[uuid.UUID] = uuid_pk()
+    account_id: Mapped[uuid.UUID] = user_fk(index=True)
+    refresh_token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    is_paired_device: Mapped[bool] = mapped_column(Boolean, default=False)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

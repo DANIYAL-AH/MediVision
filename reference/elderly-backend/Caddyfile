@@ -1,0 +1,7 @@
+# Replace api.example.com with your real domain. Caddy gets and renews the HTTPS certificate itself.
+api.example.com {
+    request_body {
+        max_size 12MB
+    }
+    reverse_proxy api:8000
+}
