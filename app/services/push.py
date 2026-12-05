@@ -17,10 +17,16 @@ _app = None
 def _firebase_app():
     global _app
     if _app is None and settings.fcm_credentials_path:
-        import firebase_admin
-        from firebase_admin import credentials
+        try:
+            import firebase_admin
+            from firebase_admin import credentials
 
-        _app = firebase_admin.initialize_app(credentials.Certificate(settings.fcm_credentials_path))
+            app = firebase_admin.initialize_app(credentials.Certificate(settings.fcm_credentials_path))
+        except Exception:
+            _app = None
+            log.exception("FCM initialization failed")
+            return None
+        _app = app
     return _app
 
 

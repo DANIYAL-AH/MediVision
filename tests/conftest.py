@@ -2,6 +2,8 @@ import os
 import shutil
 from urllib.parse import urlparse
 
+from cryptography.fernet import Fernet
+
 _test_db_url = os.environ.get("TEST_DATABASE_URL", "").strip()
 if _test_db_url:
     if _test_db_url.startswith("postgresql"):
@@ -19,6 +21,7 @@ os.environ.update(
     ENV="test",
     DATABASE_URL=_test_db_url,
     SECRET_KEY="test-secret-key-for-tests-only-0123456789",
+    FACE_BACKUP_KEY=Fernet.generate_key().decode(),
     RATE_LIMIT_ENABLED="false",
     STORAGE_DIR="./test_storage",
     OCR_ENGINE="stub",

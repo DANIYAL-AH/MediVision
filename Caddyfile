@@ -1,0 +1,8 @@
+# Set DOMAIN in .env.prod (e.g. api.example.com) for automatic Let's Encrypt HTTPS.
+# Defaults to localhost with Caddy internal TLS for local smoke testing.
+{$DOMAIN:localhost} {
+    request_body {
+        max_size 12MB
+    }
+    reverse_proxy api:8000
+}
