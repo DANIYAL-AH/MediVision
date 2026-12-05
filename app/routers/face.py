@@ -2,6 +2,7 @@
 Recognition itself (UC-14) runs on the phone, so there is no recognise endpoint here (FR-37)."""
 from uuid import UUID
 
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, File, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,12 +24,21 @@ router = APIRouter(tags=["face"])
 _fernet = fernet_for(settings.face_backup_key)
 
 
+def _require_fernet() -> Fernet:
+    if _fernet is None:
+        raise api_error(503, "encryption_unavailable", "Face signature encryption is not configured.")
+    return _fernet
+
+
 def _protect(raw: bytes) -> bytes:
-    return _fernet.encrypt(raw) if _fernet else raw
+    return _require_fernet().encrypt(raw)
 
 
 def _unprotect(raw: bytes) -> bytes:
-    return _fernet.decrypt(raw) if _fernet else raw
+    try:
+        return _require_fernet().decrypt(raw)
+    except InvalidToken:
+        raise api_error(503, "encryption_unavailable", "Face signature backup could not be decrypted.") from None
 
 
 def _get(db: Session, actor: User, enrolment_id: UUID) -> FaceEnrolment:
@@ -60,6 +70,7 @@ def upload_face(enrolment_id: UUID, file: UploadFile = File(...), actor: User = 
                 db: Session = Depends(get_db)):
     """Creates the signature, keeps an encrypted backup and DISCARDS the photo (DD-07, SEC-05)."""
     row = _get(db, actor, enrolment_id)
+    _require_fernet()
     data = read_upload(file)
     validate_image(data)
     signature = get_face_engine().signature(data)  # the photo lives only in memory

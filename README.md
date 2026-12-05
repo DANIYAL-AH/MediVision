@@ -84,3 +84,11 @@ $env:TEST_DATABASE_URL = "postgresql+psycopg://medivision:medivision_dev_pass@lo
 pytest -q
 Remove-Item Env:TEST_DATABASE_URL
 ```
+
+## Documentation & Hand-off
+
+- **Frozen API Contract & OpenAPI:** [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) and [`docs/openapi.json`](docs/openapi.json)
+- **Flutter Integration Guide:** [`docs/FLUTTER_HANDOFF.md`](docs/FLUTTER_HANDOFF.md)
+- **Production Deployment & Backups:** [`docs/DEPLOY.md`](docs/DEPLOY.md) (`Dockerfile`, `docker-compose.yml`, `Caddyfile`)
+- **Release & Security Checklists:** [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) and [`docs/SECURITY_CHECKLIST.md`](docs/SECURITY_CHECKLIST.md)
+- **Engines & Push Setup:** [`docs/OCR_ENGINE.md`](docs/OCR_ENGINE.md), [`docs/FACE_ENGINE.md`](docs/FACE_ENGINE.md), and [`docs/FCM_SETUP.md`](docs/FCM_SETUP.md)

@@ -3,13 +3,13 @@ from datetime import timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, exists, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user, rate_limit, require_caregiver, require_own_patient_account
-from app.core.enums import (Action, Arrangement, Feature, LinkStatus, Role, WalletSection)
+from app.core.enums import (Arrangement, Feature, LinkStatus, Role, WalletSection)
 from app.core.errors import api_error
 from app.core.security import hash_code, new_pairing_code
 from app.core.types import utcnow
@@ -20,7 +20,7 @@ from app.schemas import (FeaturesIn, LinkCreateIn, LinkStatusIn, NotificationSet
                          PermissionsIn, ProfileIn, UserOut)
 from app.routers.account import issue_session, user_out, validate_timezone
 from app.services import audit, push
-from app.services.permission import can_manage_patient, check_access
+from app.services.permission import can_manage_patient
 from app.services.storage import get_storage
 
 router = APIRouter(tags=["caregivers"])
@@ -266,18 +266,51 @@ def set_notification_settings(body: NotificationSettingsIn, caregiver: User = De
 @router.get("/notifications")
 def list_notifications(caregiver: User = Depends(require_caregiver), db: Session = Depends(get_db)):
     """The in-app list. Entries for patients the caregiver can no longer see are hidden (FR-12)."""
-    rows = db.scalars(select(CaregiverNotification).where(CaregiverNotification.caregiver_id == caregiver.account_id)
-                      .order_by(CaregiverNotification.created_at.desc()).limit(100)).all()
-    out = []
-    for n in rows:
-        dose = db.get(ScheduledDose, n.dose_id)
-        medicine = db.get(MedicineRecord, db.get(ReminderSchedule, dose.schedule_id).medicine_id)
-        if not check_access(db, caregiver, medicine.patient_id, WalletSection.MyMedicines, Action.view):
-            continue
-        out.append({"notification_id": n.notification_id, "text": n.text, "created_at": n.created_at,
-                    "patient_id": medicine.patient_id, "dose_id": dose.dose_id,
-                    "status": dose.response, "late": dose.late})
-    return out
+    authorized_link = exists(
+        select(1)
+        .select_from(CaregiverLink)
+        .outerjoin(
+            SectionPermission,
+            and_(
+                SectionPermission.link_id == CaregiverLink.link_id,
+                SectionPermission.section == WalletSection.MyMedicines,
+            ),
+        )
+        .where(
+            CaregiverLink.caregiver_id == caregiver.account_id,
+            CaregiverLink.patient_id == MedicineRecord.patient_id,
+            CaregiverLink.status == LinkStatus.Active,
+            or_(
+                CaregiverLink.arrangement == Arrangement.CaregiverCreated,
+                SectionPermission.can_view.is_(True),
+            ),
+        )
+    )
+    rows = db.execute(
+        select(CaregiverNotification, ScheduledDose, MedicineRecord.patient_id)
+        .join(ScheduledDose, ScheduledDose.dose_id == CaregiverNotification.dose_id)
+        .join(ReminderSchedule, ReminderSchedule.schedule_id == ScheduledDose.schedule_id)
+        .join(MedicineRecord, MedicineRecord.medicine_id == ReminderSchedule.medicine_id)
+        .where(
+            CaregiverNotification.caregiver_id == caregiver.account_id,
+            MedicineRecord.patient_id != caregiver.account_id,
+            authorized_link,
+        )
+        .order_by(CaregiverNotification.created_at.desc())
+        .limit(100)
+    ).all()
+    return [
+        {
+            "notification_id": n.notification_id,
+            "text": n.text,
+            "created_at": n.created_at,
+            "patient_id": patient_id,
+            "dose_id": dose.dose_id,
+            "status": dose.response,
+            "late": dose.late,
+        }
+        for n, dose, patient_id in rows
+    ]
 
 
 @router.get("/patients")

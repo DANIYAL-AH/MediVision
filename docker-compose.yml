@@ -1,16 +1,15 @@
+# Production stack: Caddy (HTTPS) -> api, plus single worker and PostgreSQL.
+# Runtime secrets and configuration come from .env.prod (never committed).
 services:
   db:
     image: postgres:16-bookworm
-    container_name: medivision_pg
     restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-medivision}
-      POSTGRES_USER: ${POSTGRES_USER:-medivision}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    env_file:
+      - .env.prod
     volumes:
       - pgdata_prod:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-medivision} -d ${POSTGRES_DB:-medivision}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-postgres}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -19,18 +18,54 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: medivision_api
     restart: unless-stopped
     env_file:
-      - .env
+      - .env.prod
     environment:
-      POSTGRES_HOST: db
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-medivision}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-medivision}
+      STORAGE_DIR: /data/private_storage
+      FCM_CREDENTIALS_PATH: /run/secrets/firebase.json
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+      - storage_prod:/data/private_storage
+      - ./secrets:/run/secrets:ro
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - .env.prod
+    environment:
+      STORAGE_DIR: /data/private_storage
+      FCM_CREDENTIALS_PATH: /run/secrets/firebase.json
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - storage_prod:/data/private_storage
+      - ./secrets:/run/secrets:ro
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    env_file:
+      - .env.prod
     ports:
-      - "8000:8000"
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
 
 volumes:
   pgdata_prod:
+  storage_prod:
+  caddy_data:
+  caddy_config:

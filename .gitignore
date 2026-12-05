@@ -9,6 +9,7 @@ env/
 
 # Environment & secrets
 .env
+.env.prod
 *.pem
 *.key
 secrets/

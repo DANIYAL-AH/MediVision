@@ -1,8 +1,11 @@
-# API contract (generated from the reference code)
+# API contract (frozen from `app.openapi()`, Phase 9)
 
-Paths are fixed by the Design Document sequence diagrams (Figures 4.23 to 4.37) except routes marked *proposed* in docs/DECISIONS.md (D-21). Do not rename routes without approval.
+Paths are fixed by the Design Document sequence diagrams (Figures 4.23 to 4.37) except routes marked *proposed* in `docs/DECISIONS.md` (`D-21`). Do not rename routes without approval.
 
-Error format for every error: `{"detail": {"code": "...", "message": "..."}}`. Auth: `Authorization: Bearer <access token>` unless noted.
+- **OpenAPI export:** [`docs/openapi.json`](openapi.json) (`Elderly API` `1.0.0`: **51** operations across **42** paths and **47** schemas).
+- **Production docs guard:** `/docs` and `/openapi.json` return `404` when `ENV=prod`.
+- **Standard error format:** `{"detail": {"code": "...", "message": "..."}}` (`validation_error` also includes `fields`).
+- **Auth:** `Authorization: Bearer <access token>` unless noted (public: `POST /accounts`, `POST /sessions`, `POST /sessions/refresh`, `POST /password-resets`, `PUT /password-resets`, `POST /pairings`, `GET /health`).
 
 Total routes: 51
 
