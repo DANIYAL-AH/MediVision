@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Allows local emulator/dev HTTP connections (e.g. http://10.0.2.2:8000) in debug builds only. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

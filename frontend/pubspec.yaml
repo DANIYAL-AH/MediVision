@@ -1,0 +1,34 @@
+name: medi_vision
+description: Elderly — Personal Health Wallet, medicine reminders, caregiver permissions, and offline face recognition.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.7.0
+  flutter_riverpod: ^2.6.1
+  flutter_secure_storage: ^9.2.2
+  go_router: ^14.6.2
+  path_provider: ^2.1.6
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.5.0
+  image_picker: ^1.2.4
+  permission_handler: ^13.0.2
+  drift: ^2.35.4
+  sqlite3_flutter_libs: ^0.6.0+eol
+  flutter_local_notifications: ^23.0.4
+  timezone: ^0.11.2
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
