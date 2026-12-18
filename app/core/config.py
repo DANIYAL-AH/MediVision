@@ -43,8 +43,10 @@ class Settings(BaseSettings):
 
     ocr_engine: str = "stub"           # stub | trocr   (TrOCR is PROPOSED, MS-05)
     trocr_model_path: str = "microsoft/trocr-base-handwritten"
-    face_engine: str = "stub"          # stub | onnx    (MobileFaceNet is PROPOSED, MS-05)
-    face_model_path: str = ""
+    face_engine: str = "onnx"          # MobileFaceNet + YuNet ONNX. Stub is for tests only.
+    face_enrolment_writes_enabled: bool = False
+    face_model_path: str = "models/face_recognizer.onnx"
+    face_detector_model_path: str = "models/face_detection_yunet_2023mar.onnx"
 
 
 @lru_cache

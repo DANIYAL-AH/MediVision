@@ -26,6 +26,7 @@ os.environ.update(
     STORAGE_DIR="./test_storage",
     OCR_ENGINE="stub",
     FACE_ENGINE="stub",
+    FACE_ENROLMENT_WRITES_ENABLED="true",
 )
 
 import pytest  # noqa: E402

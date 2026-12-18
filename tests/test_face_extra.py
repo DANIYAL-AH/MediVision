@@ -14,7 +14,14 @@ from app.core.types import utcnow
 from app.main import app
 from app.models import AuditEntry, FaceEnrolment
 from app.routers import face as face_router
-from app.services.face_engine import OnnxFaceEngine, StubFaceEngine, get_face_engine, pack
+from app.services.face_engine import (
+    ARCFACE_DST,
+    OnnxFaceEngine,
+    StubFaceEngine,
+    get_face_engine,
+    pack,
+    procrustes_similarity_2d,
+)
 from tests.test_fixes import make_paired_phone
 from tests.test_permissions import link_caregiver, setup
 
@@ -304,7 +311,7 @@ def test_housekeeping_job_removes_abandoned_enrolments_after_one_hour(api, db):
     assert remaining_names == {"InProgress", "Enrolled"}
 
 
-def test_no_recognise_endpoint_and_onnx_detect_not_implemented():
+def test_no_recognise_endpoint_and_onnx_engine_real_models():
     paths = [getattr(r, "path", "") for r in app.routes]
     assert not any("recognis" in p.lower() or "recogniz" in p.lower() for p in paths)
 
@@ -314,9 +321,19 @@ def test_no_recognise_endpoint_and_onnx_detect_not_implemented():
     assert isinstance(engine1, StubFaceEngine)
     assert engine1 is engine2
 
-    onnx = OnnxFaceEngine.__new__(OnnxFaceEngine)
-    with pytest.raises(NotImplementedError):
-        onnx.detect_and_crop(b"fake")
+    # Real ONNX engine loads YuNet + MobileFaceNet models and rejects non-face/blank images cleanly
+    onnx = OnnxFaceEngine("models/face_recognizer.onnx", "models/face_detection_yunet_2023mar.onnx")
+    assert onnx.detect_and_crop(b"not-an-image") is None
+    assert onnx.signature(_img_bytes("JPEG")) is None
+
+    # Procrustes 2D alignment exactly recovers known scale+rotation+translation on 5 landmarks
+    import numpy as np
+
+    src = np.array(ARCFACE_DST, dtype=np.float64) * 2.0 + np.array([15.0, 25.0])
+    mat = procrustes_similarity_2d(src, ARCFACE_DST)
+    ones = np.ones((5, 1), dtype=np.float64)
+    mapped = (mat @ np.hstack([src, ones]).T).T
+    assert np.max(np.abs(mapped - np.array(ARCFACE_DST))) < 1e-6
 
 
 def test_default_test_key_encrypts_and_restores_signature(client, api, db):
