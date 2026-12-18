@@ -12,6 +12,10 @@ RUN pip install --no-cache-dir --upgrade pip \
 COPY alembic.ini .
 COPY alembic ./alembic
 COPY app ./app
+COPY models/face_detection_yunet_2023mar.onnx ./models/
+COPY models/face_recognizer.onnx ./models/
+COPY models/face_recognizer.data ./models/
+COPY licenses/FACE_MODELS.md ./licenses/FACE_MODELS.md
 
 RUN useradd --create-home appuser \
     && mkdir -p /data/private_storage \

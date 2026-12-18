@@ -2,7 +2,7 @@
 import re
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
@@ -183,12 +183,22 @@ class MedicineIn(BaseModel):
     patient_id: uuid.UUID | None = None
     name: Annotated[str, Field(min_length=1, max_length=200)]
     strength: str | None = Field(default=None, max_length=100)
+    administered_dose: str | None = Field(default=None, max_length=100)
+    dosage_form: str | None = Field(default=None, max_length=80)
+    frequency: str | None = Field(default=None, max_length=100)
+    route: str | None = Field(default=None, max_length=80)
+    duration: str | None = Field(default=None, max_length=100)
     instructions: str | None = Field(default=None, max_length=2000)
 
 
 class MedicineUpdateIn(BaseModel):
     name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     strength: str | None = Field(default=None, max_length=100)
+    administered_dose: str | None = Field(default=None, max_length=100)
+    dosage_form: str | None = Field(default=None, max_length=80)
+    frequency: str | None = Field(default=None, max_length=100)
+    route: str | None = Field(default=None, max_length=80)
+    duration: str | None = Field(default=None, max_length=100)
     instructions: str | None = Field(default=None, max_length=2000)
 
 
@@ -220,16 +230,48 @@ class ScheduleOut(BaseModel):
     paused: bool
 
 
+class OcrFieldOut(BaseModel):
+    value: str | None = None
+    source_text: str = ""
+    status: Literal["readable", "needs_review", "unknown", "unreadable"]
+
+
+class OcrMedicineFieldsOut(BaseModel):
+    medicine_name: OcrFieldOut
+    strength: OcrFieldOut
+    administered_dose: OcrFieldOut
+    dosage_form: OcrFieldOut
+    frequency: OcrFieldOut
+    route: OcrFieldOut
+    duration: OcrFieldOut
+    instructions: OcrFieldOut
+
+
+class OcrMedicineReviewOut(BaseModel):
+    fields: OcrMedicineFieldsOut
+    safety_warnings: list[str] = []
+    raw_ocr_text: str = ""
+    other_text: str = ""
+    model_id: str | None = None
+    prompt_version: str | None = None
+
+
 class MedicineOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     medicine_id: uuid.UUID
     patient_id: uuid.UUID
     name: str
     strength: str | None
+    administered_dose: str | None = None
+    dosage_form: str | None = None
+    frequency: str | None = None
+    route: str | None = None
+    duration: str | None = None
     instructions: str | None
     source: str
     status: str
     schedule: ScheduleOut | None = None
+    ocr_review: OcrMedicineReviewOut | None = None
 
 
 class DoseOut(BaseModel):
@@ -257,12 +299,24 @@ class DoseStatusIn(BaseModel):
         return value
 
 
+class OcrExtractedItemOut(BaseModel):
+    medicine: MedicineOut
+    fields: OcrMedicineFieldsOut
+    safety_warnings: list[str] = []
+
+
 class OcrOut(BaseModel):
     usable: bool
     message: str
     lines: list[str]
     processing_ms: int
     medicine: MedicineOut | None = None
+    medicines: list[MedicineOut] = []
+    extracted_medicines: list[OcrExtractedItemOut] = []
+    raw_ocr_text: str = ""
+    other_text: str = ""
+    safety_warnings: list[str] = []
+    preprocessing_warnings: list[str] = []
 
 
 # ---------------------------------------------------------------- face
@@ -272,6 +326,7 @@ class EnrolmentIn(BaseModel):
     relationship_or_role: Annotated[str, Field(min_length=1, max_length=80)]
     consent_given: bool
     consented_by: str | None = Field(default=None, max_length=120)
+    renew_enrolment_id: uuid.UUID | None = None
 
 
 class EnrolmentOut(BaseModel):
@@ -281,3 +336,5 @@ class EnrolmentOut(BaseModel):
     name: str
     relationship_or_role: str
     consent_time: datetime
+    renewal_token: str | None = None
+    signature_revision: str | None = None
