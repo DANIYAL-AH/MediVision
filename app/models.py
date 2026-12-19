@@ -94,6 +94,16 @@ class PairingCode(Base):
     used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class SignupEmailCode(Base):
+    __tablename__ = "signup_email_codes"
+
+    email: Mapped[str] = mapped_column(String(254), primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    requested_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class PasswordResetCode(Base):
     __tablename__ = "password_reset_codes"
     code_id: Mapped[uuid.UUID] = uuid_pk()
@@ -123,7 +133,13 @@ class MedicineRecord(Base):
     patient_id: Mapped[uuid.UUID] = user_fk(index=True)
     name: Mapped[str] = mapped_column(String(200), default="")
     strength: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    administered_dose: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    dosage_form: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    frequency: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    route: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    duration: Mapped[str | None] = mapped_column(String(100), nullable=True)
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ocr_metadata: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     source: Mapped[str] = mapped_column(String(10))  # Source
     status: Mapped[str] = mapped_column(String(12))  # RecordStatus
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

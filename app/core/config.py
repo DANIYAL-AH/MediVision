@@ -1,6 +1,7 @@
 """Application settings, read from environment variables and the .env file."""
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,11 +30,11 @@ class Settings(BaseSettings):
     dose_generation_days: int = 7      # D-12: how far ahead doses are created
     max_upload_mb: int = 10            # D-18: upload size cap
 
-    smtp_host: str = ""
-    smtp_port: int = 587
-    smtp_user: str = ""
-    smtp_password: str = ""
-    smtp_from: str = "no-reply@example.com"
+    registration_email_verification_required: bool = True
+    registration_code_minutes: int = 10
+    gmail_client_id: str = ""
+    gmail_client_secret: SecretStr = SecretStr("")
+    gmail_refresh_token: SecretStr = SecretStr("")
 
     fcm_credentials_path: str = ""
 
@@ -58,6 +59,12 @@ def get_settings() -> Settings:
             problems.append("SECRET_KEY must be a random value of at least 32 characters")
         if not s.file_encryption_key or not s.face_backup_key:
             problems.append("FILE_ENCRYPTION_KEY and FACE_BACKUP_KEY must be set")
+        if (
+            not s.gmail_client_id.strip()
+            or not s.gmail_client_secret.get_secret_value().strip()
+            or not s.gmail_refresh_token.get_secret_value().strip()
+        ):
+            problems.append("GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and GMAIL_REFRESH_TOKEN must be set")
         if problems:
             raise RuntimeError("Unsafe production configuration: " + "; ".join(problems))
     return s

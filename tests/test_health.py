@@ -32,4 +32,5 @@ def test_health_db_unavailable():
 
 
 def test_all_models_registered():
-    assert len(Base.metadata.tables) == 17
+    assert len(Base.metadata.tables) == 18
+    assert "signup_email_codes" in Base.metadata.tables

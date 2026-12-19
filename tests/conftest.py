@@ -23,6 +23,7 @@ os.environ.update(
     SECRET_KEY="test-secret-key-for-tests-only-0123456789",
     FACE_BACKUP_KEY=Fernet.generate_key().decode(),
     RATE_LIMIT_ENABLED="false",
+    REGISTRATION_EMAIL_VERIFICATION_REQUIRED="false",
     STORAGE_DIR="./test_storage",
     OCR_ENGINE="stub",
     FACE_ENGINE="stub",

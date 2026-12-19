@@ -36,10 +36,16 @@ class RegisterIn(BaseModel):
     email: EmailStr
     password: str
 
+    verification_code: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
+
     @field_validator("password")
     @classmethod
     def validate_password(cls, value: str) -> str:
         return _check_password(value)
+
+
+class SignupEmailCodeIn(BaseModel):
+    email: EmailStr
 
 
 class UserOut(BaseModel):

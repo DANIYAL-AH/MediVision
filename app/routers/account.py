@@ -3,7 +3,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,9 @@ from app.core.security import (
     verify_password,
 )
 from app.core.types import utcnow
-from app.models import DeletionRequest, DeviceToken, FeatureSetting, PasswordResetCode, User, UserSession
+from app.models import (
+    DeletionRequest, DeviceToken, FeatureSetting, PasswordResetCode, SignupEmailCode, User, UserSession,
+)
 from app.schemas import (
     DeletionOut,
     DeletionUpdateIn,
@@ -35,15 +37,78 @@ from app.schemas import (
     RegisterIn,
     ResetConfirmIn,
     ResetRequestIn,
+    SignupEmailCodeIn,
     TokenOut,
     UserOut,
 )
 from app.core.enums import Feature
-from app.services.mailer import send_reset_code
+from app.services.mailer import send_registration_code, send_reset_code
 from app.services.permission import created_link_for_patient
 
 router = APIRouter(tags=["accounts"])
 _reset_failures: dict[UUID, int] = {}  # wrong-code counter (per server process)
+
+
+_SIGNUP_MAX_ATTEMPTS = 5
+_SIGNUP_RESEND_INTERVAL = timedelta(seconds=60)
+
+
+@router.post("/registration-codes", status_code=202,
+             dependencies=[Depends(rate_limit("register-code", 5, 3600))])
+def request_registration_code(body: SignupEmailCodeIn, db: Session = Depends(get_db)):
+    email = body.email.lower()
+    if db.scalar(select(User.account_id).where(User.email == email)):
+        raise api_error(409, "email_taken", "An account with this email already exists.")
+
+    now = utcnow()
+    row = db.get(SignupEmailCode, email, with_for_update=True)
+    if row and row.requested_at > now - _SIGNUP_RESEND_INTERVAL:
+        raise api_error(429, "code_recently_requested", "Wait a minute before requesting another code.")
+    if row is None:
+        row = SignupEmailCode(email=email)
+        db.add(row)
+    code = new_reset_code()
+    digest = hash_code(f"signup:{email}:{code}")
+    row.code_hash = digest
+    row.requested_at = now
+    row.expires_at = now + timedelta(minutes=settings.registration_code_minutes)
+    row.attempts = 0
+    try:
+        db.execute(delete(SignupEmailCode).where(SignupEmailCode.expires_at < now - timedelta(days=1)))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise api_error(429, "code_recently_requested", "Wait a minute before requesting another code.") from None
+
+    if not send_registration_code(email, code):
+        # A late failure must never invalidate a newer request for the same mailbox.
+        db.execute(delete(SignupEmailCode).where(
+            SignupEmailCode.email == email, SignupEmailCode.code_hash == digest))
+        db.commit()
+        raise api_error(503, "email_unavailable", "We could not send the verification email. Try again later.")
+    return {"message": "Verification code sent."}
+
+
+def _consume_registration_code(db: Session, email: str, code: str | None) -> None:
+    if code is None:
+        raise api_error(422, "email_verification_required", "Request and enter your email verification code.")
+    row = db.get(SignupEmailCode, email)
+    now = utcnow()
+    invalid = api_error(400, "invalid_verification_code", "The verification code is wrong or expired.")
+    if row is None or row.expires_at <= now or row.attempts >= _SIGNUP_MAX_ATTEMPTS:
+        raise invalid
+    current = (
+        SignupEmailCode.email == email,
+        SignupEmailCode.code_hash == row.code_hash,
+        SignupEmailCode.expires_at > now,
+        SignupEmailCode.attempts < _SIGNUP_MAX_ATTEMPTS,
+    )
+    if not codes_equal(row.code_hash, hash_code(f"signup:{email}:{code}")):
+        db.execute(update(SignupEmailCode).where(*current).values(attempts=SignupEmailCode.attempts + 1))
+        db.commit()
+        raise invalid
+    if db.execute(delete(SignupEmailCode).where(*current)).rowcount != 1:
+        raise invalid
 
 
 @router.post("/accounts", response_model=UserOut, status_code=201,
@@ -53,6 +118,8 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
     email = body.email.lower()
     if db.scalar(select(User.account_id).where(User.email == email)):
         raise api_error(409, "email_taken", "An account with this email already exists.")
+    if settings.registration_email_verification_required or body.verification_code is not None:
+        _consume_registration_code(db, email, body.verification_code)
     user = User(name=body.name.strip(), email=email, password_hash=hash_password(body.password), role=body.role)
     db.add(user)
     try:
@@ -138,12 +205,15 @@ def request_reset(body: ResetRequestIn, db: Session = Depends(get_db)):
         db.execute(update(PasswordResetCode).where(
             PasswordResetCode.account_id == user.account_id, PasswordResetCode.used.is_(False)).values(used=True))
         code = new_reset_code()
-        db.add(PasswordResetCode(
+        reset = PasswordResetCode(
             account_id=user.account_id, code=hash_code(code), used=False,
-            expires_at=utcnow() + timedelta(minutes=settings.reset_code_minutes)))
+            expires_at=utcnow() + timedelta(minutes=settings.reset_code_minutes))
+        db.add(reset)
         db.commit()
         _reset_failures.pop(user.account_id, None)
-        send_reset_code(user.email, code)
+        if send_reset_code(user.email, code) is False:
+            reset.used = True
+            db.commit()
     # Same answer whether or not the email exists, so nobody can probe which emails are registered.
     return {"message": "If this email is registered, a code has been sent."}
 
@@ -152,11 +222,11 @@ def request_reset(body: ResetRequestIn, db: Session = Depends(get_db)):
 def confirm_reset(body: ResetConfirmIn, db: Session = Depends(get_db)):
     bad = api_error(400, "invalid_code", "The code is wrong or has expired.")
     user = db.scalar(select(User).where(User.email == body.email.lower()))
-    if user is None:
+    if user is None or not user.password_hash:
         raise bad
     row = db.scalar(select(PasswordResetCode).where(
         PasswordResetCode.account_id == user.account_id, PasswordResetCode.used.is_(False),
-        PasswordResetCode.expires_at > utcnow()).order_by(PasswordResetCode.expires_at.desc()))
+        PasswordResetCode.expires_at > utcnow()).order_by(PasswordResetCode.expires_at.desc()).limit(1))
     if row is None:
         raise bad
     if not codes_equal(row.code, hash_code(body.code)):
@@ -166,7 +236,11 @@ def confirm_reset(body: ResetConfirmIn, db: Session = Depends(get_db)):
             db.commit()
             _reset_failures.pop(user.account_id, None)
         raise bad
-    row.used = True  # one use only
+    consumed = db.execute(update(PasswordResetCode).where(
+        PasswordResetCode.code_id == row.code_id, PasswordResetCode.used.is_(False),
+        PasswordResetCode.expires_at > utcnow()).values(used=True))
+    if consumed.rowcount != 1:
+        raise bad
     user.password_hash = hash_password(body.new_password)
     db.commit()
     _reset_failures.pop(user.account_id, None)
